@@ -1,0 +1,267 @@
+---
+title: "Decision Modeling and Optimization Project"
+author: "Nancy Kallampet"
+date: "2025-11-19"
+output: html_document
+---
+
+# Summary
+
+This project explored predictive modeling of home sales using both regression and classification techniques. Using a fixed train-test split, we evaluated three models—multiple linear regression, logistic regression, and classification trees—to compare performance and identify key factors influencing sales price and construction quality.
+
+- **Multiple Linear Regression** captured the complexity of continuous sales price data with high accuracy and strong explanatory power.
+
+- **Logistic Regression** offered precise probability-based classification of construction quality, backed by a strong AUC and interpretability of coefficient significance.
+
+- **Classification Tree** was easy to interpret visually and useful for rule-based decision-making, but it may have sacrificed slight accuracy.
+
+#Model Comparisons Overview-
+
+- **Multiple Linear Regression** outperformed **Decision Trees** in predicting Sales Price with test data. The relationship between predictors and sales price is largely linear and additive, making regression a more suitable modeling choice in this case.
+
+**Logistic Regression** vs. **Classification Tree** for predicting Construction Quality. In this comparsion Logistic regression slightly outperformed the decision tree in accuracy and discriminatory power, though the tree still provided robust, rule-based insights.
+
+Both the regression and classification models delivered excellent results, each achieving over 96% accuracy in their respective objectives. The multiple linear regression model emerged as the most effective approach for predicting home sales prices, thanks to its strength in capturing linear relationships. For predicting construction quality, logistic regression performed slightly better than the classification tree, offering higher accuracy and clearer insights into the influence of individual variables. Overall, the most consistent indicators of higher home value and quality were larger square footage, newer construction, and greater garage capacity.
+
+```{r}
+library(readr)
+library(dplyr)
+library(ggplot2)
+library(caret)
+library(lattice)
+library(tidyverse)
+library(car)
+library(rpart)
+library(rpart.plot)
+library(Metrics)
+library(magrittr)
+library(pROC)
+```
+
+#Read the data
+```{r}
+housing_data <- read.csv("C:/Users/nkall/Downloads/APPENC07 (6).csv")
+```
+
+```{r}
+# Basic data exploration
+str(housing_data)
+```
+
+```{r}
+summary(housing_data)
+```
+
+
+```{r}
+# Setting random seed based on the last 4 digits of Banner ID (7770)
+set.seed(7770)
+
+# Create training (80%) and test (20%) sets
+sample_data <- sample(1:nrow(housing_data), size = 0.8 * nrow(housing_data))
+train_data <- housing_data[sample_data, ]
+test_data <- housing_data[-sample_data, ]
+```
+
+```{r}
+dim(train_data)
+```
+
+```{r}
+dim(test_data)
+```
+
+In this part of the project, we construct a Decision Tree model to predict sales prices and compare its performance to that of the multiple regression model, using the same training and test data split. Additionally, we examine whether both models identified the same variables as significant predictors.
+
+```{r}
+#Best multiple regression model (excluding Quality)
+#Create model with all predictors except Quality
+regression <- lm(SalesPrice ~ SqFt + Bedrooms + Bathrooms + AC + Garage + Pool + Year + Qualtiy + Style + LotSize + Hwy, data = train_data)
+
+#Predict on Test Set
+lm_pred <- predict(regression, newdata = test_data)
+
+# Evaluate Linear Regression
+lm_rmse <- rmse(test_data$SalesPrice, lm_pred)
+lm_r2 <- R2(lm_pred, test_data$SalesPrice)
+```
+
+
+```{r}
+# Decision Tree Model
+tree_model <- rpart(SalesPrice ~ SqFt + Bedrooms + Bathrooms + AC + 
+                    Garage + Pool + Year + Qualtiy + Style + LotSize + Hwy, data = train_data, method = "anova")
+tree_pred <- predict(tree_model, newdata = test_data)
+
+# Evaluate Decision Tree
+tree_rmse <- rmse(test_data$SalesPrice, tree_pred)
+tree_r2 <- R2(tree_pred, test_data$SalesPrice)
+
+#Plot the tree
+rpart.plot(tree_model)
+```
+
+
+```{r}
+#Comparing Multiple Rgression Model and Decision Trees model
+comparison <- data.frame(
+  Model = c("Multiple Regression", "Decision Tree"),
+  RMSE = c(lm_rmse, tree_rmse),
+  R_squared = c(lm_r2, tree_r2)
+)
+
+print(comparison)
+```
+
+#Interpretation
+Comparing our Decision Tree model with the best multiple-regression model on the Test Set. Which model did better?
+
+In the test data the **RMSE** for the **Multiple Regression** is 64830.24. In the test data the **RMSE** for the **Decision Trees** is 70564.50.
+
+In the test data the **R_squared** for the **Multiple Regression** is 0.8015479.
+In the test data the **R_squared** for the **Decision Trees** is 0.7638852.
+
+By comparing the **RMSE** and **R_squared** for both the models: A lower RMSE indicates better predictive accuracy, as it reflects smaller average errors in the predicted values, while a higher R² signifies greater explanatory power, meaning the model explains a larger proportion of the variance in the target variable.
+
+The Multiple Linear Regression model performed better than the Decision Tree model on the test set.
+
+It had a lower RMSE (64,830), which means more accurate predictions of house prices on average.
+
+It had a higher R² (0.802 vs. 0.764), which means it explained more variance in the sales prices.
+
+# Were the predictor variables the same for both models?
+
+```{r}
+print(tree_model$variable.importance)
+```
+```{r}
+names(coef(regression))
+```
+No, the predictor variables were not exactly the same for both models. Based on the above output for the regression model and the decision tree model found that the predictors are not exactly same. The decision tree selected only the most impactful variables. The regression model retained all specified main effects.
+
+**Linear regression** models are more effective when the underlying relationships between variables are straightforward and additive in nature. On the other hand, Decision Trees are more suitable for capturing complex patterns and non-linear interactions among predictors. In this scenario, the multiple regression model delivered better performance than the decision tree, suggesting that the connection between the predictors and the sales price is adequately represented by a linear model.
+
+
+# Logistic Regression
+In this part, the goal was to predict whether a house has High Quality construction (coded as 1) or Medium/Low Quality (coded as 0) using logistic regression, with predictor variables like SqFt, Bedrooms, Garage, Year, etc.
+
+The goal is to evaluate how well the model predicts construction quality and to compare its performance on the training and test data-sets.
+
+```{r}
+#Prepare Binary Target Variable
+train_data$QualtiyBinary <- ifelse(train_data$Qualtiy == 1, 1, 0)
+test_data$QualtiyBinary <- ifelse(test_data$Qualtiy == 1, 1, 0)
+
+#converting to factors
+train_data$QualtiyBinary <- as.factor(train_data$QualtiyBinary)
+test_data$QualtiyBinary <- as.factor(test_data$QualtiyBinary)
+```
+
+```{r}
+#Run the logistic regression model
+logistic_model <- glm(QualtiyBinary ~ SqFt + Bedrooms + Bathrooms + AC + Garage + Pool + Year + Style + LotSize + Hwy,  data = train_data, family = "binomial")
+
+#Viewing model summary
+summary(logistic_model)
+```
+
+```{r}
+# Predicting on test set
+probability <- predict(logistic_model, newdata = test_data, type = "response")
+predictedclasses <- ifelse(probability > 0.5, 1, 0)
+predictedclasses <- as.factor(predictedclasses)
+test_data$QualtiyBinary <- as.factor(test_data$QualtiyBinary)
+
+```
+
+```{r}
+# Confusion Matrix and Accuracy
+confusion_matrix <- table(Predicted = predictedclasses, Actual = test_data$QualtiyBinary)
+print(confusion_matrix)
+```
+
+```{r}
+accuracy <- sum(diag(confusion_matrix)) / sum(confusion_matrix)
+cat("Accuracy:", round(accuracy, 4), "\n")
+```
+
+```{r}
+#ROC Curve and AUC
+roc_curve <- roc(as.numeric(as.character(test_data$QualtiyBinary)), probability)
+```
+```{r}
+auc <- auc(roc_curve)
+cat("AUC:", round(auc, 4), "\n")
+```
+```{r}
+plot(roc_curve, col = "blue", main = "ROC Curve: Predicting High Quality")
+```
+
+Interpretation: This logistic regression model is a reliable and interpretable tool for predicting construction quality in residential housing data.
+
+We calculated the confusion matrix, computed that the accuracy is 0.9714.
+
+The model demonstrated a high accuracy, indicating that it correctly classified the quality of construction in the majority of cases. Additionally, the AUC (Area Under the Curve) was also high(0.8943), reflecting strong performance in distinguishing between high and lower quality homes nearly 90% of the times — a sign of a strong model overall.
+
+
+# **Findings**:
+
+Significant predictors of high construction quality: SqFt, Garage, Year, and Style. - SqFt (p < 0.001) - Larger homes are more likely high quality. - Garage (p < 0.01) - More garage space increases quality likelihood. - Year (p < 0.01) - Newer homes more likely high quality. - Style (p < 0.001) - Certain styles less likely to be high quality. - Others (Bedrooms, Bathrooms, Hwy, Pool) - Not significant predictors, they have minimal contribution in predicting quality.
+
+**Accuracy**: 97.14% - This means that the model correctly classified 97 out of every 100 homes, which is very strong. - Precision for class 1 (High Quality): 85.7% of the homes predicted as “High Quality” were actually correct. - Recall for class 1 (High Quality): The model caught 92.3% of actual high-quality homes.
+
+The **ROC curve** confirms the model’s excellent ability to discriminate between high and medium/low quality.
+
+**AUC** close to 0.90 indicates the model performs very well overall.
+
+
+# Classification Tree
+```{r}
+#construct classification tree
+tree_model <- rpart(QualtiyBinary ~ SqFt + Bedrooms + Bathrooms + AC + Garage +
+                    Pool + Year + Style + LotSize + Hwy,
+                    data = train_data, method = "class")
+
+#Visualizing the classification tree
+rpart.plot(tree_model, main = "Classification Tree for Quality of Construction",
+           extra = 104, type = 2, fallen.leaves = TRUE)
+```
+
+
+```{r}
+#Predict on test data
+tree_preds <- predict(tree_model, newdata = test_data, type = "class")
+
+#Confusion Matrix and Accuracy
+conf_matrix <- confusionMatrix(tree_preds, test_data$QualtiyBinary)
+print(conf_matrix)
+```
+
+
+# Interpretation:
+The goal is to evaluate the model’s predictive performance and compare it with the logistic regression model.
+
+The decision tree splits the data based on important variables and thresholds. Overall, homes that are larger, newer, and have more garage space are more likely to be classified as high construction quality — consistent with logical real estate trends and the logistic regression findings.
+
+We evaluated the classification tree’s performance on the test set and measured its accuracy, similar to our approach with logistic regression. Although the tree provided clear, easy-to-follow decision rules, its accuracy was slightly lower than that of the logistic regression model. This difference in performance is likely due to the tree relying on straightforward splits, which may have prevented it from fully capturing the complexity of the data.
+
+
+# Comparisions of models (Classification Trees with Logistic Regression)
+
+The logistic regression model achieved a slightly higher accuracy of 97.1% compared to 96.2% for the classification tree. While the logistic model reported an AUC of 0.894, indicating strong discriminatory ability, the classification tree’s AUC wasn’t directly measured but still showed strong performance based on its metrics. In terms of sensitivity for predicting Medium/Low quality (Class 0), logistic regression performed better with 98.9%, while the tree achieved 96.7%. However, the classification tree had a higher specificity of 92.3% for predicting High quality (Class 1), compared to 85.7% for logistic regression. Both models identified SqFt, Year, and Garage as the most important predictors, with logistic regression additionally highlighting Style as a significant factor.
+
+
+# Findings:
+- Both models performed extremely well on the test set, with accuracies over 96%.
+
+- The same set of predictors were important: SqFt, Year, and Garage — demonstrating consistency across models.
+
+- The classification tree provides a more visual and rule-based interpretation, showing how combinations of features lead to predictions
+
+- The logistic regression model is more interpretable in terms of variable impact, while the tree gives clear decision paths for classification.
+
+
+
+
+
+
